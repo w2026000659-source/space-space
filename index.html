@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>이지 모드 우주 슈팅</title>
+    <style>
+        body { margin: 0; background: #000; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; overflow: hidden; font-family: sans-serif; }
+        canvas { background: #050510; border: 3px solid #00d2ff; display: block; border-radius: 10px; }
+        .ui { position: absolute; top: 10px; left: 10px; pointer-events: none; }
+    </style>
+</head>
+<body>
+    <div style="margin-bottom:10px; text-align:center;">
+        <h2 style="color:#00d2ff; margin:0;">🚀 이지 모드 슈팅</h2>
+        <p style="font-size:12px; color:#aaa;">보스 등장: 100점 마다 | 조작: 방향키</p>
+    </div>
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        canvas.setAttribute('tabindex', '0'); canvas.focus();
+
+        let keys = {};
+        window.addEventListener("keydown", (e) => {
+            if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code)) e.preventDefault();
+            keys[e.code] = true; keys[e.key] = true;
+        });
+        window.addEventListener("keyup", (e) => { keys[e.code] = false; keys[e.key] = false; });
+
+        let frame = 0; let score = 0; let gameState = 'play';
+        const player = { x: 200, y: 500, size: 20, speed: 7, hp: 8, maxHp: 8, fireRate: 12, bulletCount: 1 };
+        let bullets = [], enemies = [], particles = [], enemyBullets = [];
+        let bossActive = false, warningTimer = 0;
+
+        function drawEmoji(emoji, x, y, size) {
+            ctx.font = `${size}px Arial`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText(emoji, x, y);
+        }
+
+        function spawnEnemy() {
+            if (bossActive || warningTimer > 0) return;
+            if (frame % 70 === 0) {
+                enemies.push({ x: Math.random()*360+20, y: -20, size: 22, hp: 1, speed: 2, emoji: '👾' });
+            }
+            if (score > 0 && score % 100 === 0 && !bossActive) {
+                warningTimer = 180; // 3초 경고
+            }
+        }
+
+        function update() {
+            if (gameState !== 'play') return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            frame++;
+
+            // 1. 보스 경고 알림
+            if (warningTimer > 0) {
+                warningTimer--;
+                if (frame % 20 < 10) {
+                    ctx.fillStyle = "red"; ctx.font = "bold 30px Arial"; ctx.textAlign = "center";
+                    ctx.fillText("⚠️ BOSS WARNING! ⚠️", canvas.width/2, 200);
+                }
+                if (warningTimer === 1) {
+                    bossActive = true;
+                    enemies.push({ x: 200, y: -50, size: 50, hp: 40, maxHp: 40, speed: 1.5, type: 'boss', emoji: '👹', direction: 1 });
+                }
+            }
+
+            // 2. 플레이어 조종 & 발사
+            if (keys["ArrowLeft"] && player.x > 20) player.x -= player.speed;
+            if (keys["ArrowRight"] && player.x < 380) player.x += player.speed;
+            if (keys["ArrowUp"] && player.y > 20) player.y -= player.speed;
+            if (keys["ArrowDown"] && player.y < 580) player.y += player.speed;
+            if (frame % player.fireRate === 0) {
+                bullets.push({ x: player.x, y: player.y - 15, vy: -10 });
+            }
+
+            // 3. 총알 업데이트
+            ctx.fillStyle = "#ffff00";
+            bullets.forEach((b, i) => {
+                b.y += b.vy; ctx.beginPath(); ctx.arc(b.x, b.y, 4, 0, Math.PI*2); ctx.fill();
+                if (b.y < 0) bullets.splice(i, 1);
+            });
+
+            // 4. 적 업데이트
+            enemies.forEach((e, i) => {
+                if (e.type === 'boss') {
+                    if (e.y < 100) e.y += e.speed;
+                    else {
+                        e.x += e.speed * e.direction;
+                        if (e.x < 50 || e.x > 350) e.direction *= -1;
+                        if (frame % 60 === 0) enemyBullets.push({x: e.x, y: e.y, vy: 5});
+                    }
+                    // 보스 체력바
+                    ctx.fillStyle = "#555"; ctx.fillRect(e.x-40, e.y-45, 80, 5);
+                    ctx.fillStyle = "red"; ctx.fillRect(e.x-40, e.y-45, 80*(e.hp/e.maxHp), 5);
+                } else {
+                    e.y += e.speed;
+                }
+                drawEmoji(e.emoji, e.x, e.y, e.size);
+
+                // 충돌 체크 (총알 -> 적)
+                bullets.forEach((b, bi) => {
+                    if (Math.hypot(b.x - e.x, b.y - e.y) < e.size) {
+                        e.hp--; bullets.splice(bi, 1);
+                        if (e.hp <= 0) {
+                            if (e.type === 'boss') { bossActive = false; score += 50; }
+                            else score += 10;
+                            enemies.splice(i, 1);
+                        }
+                    }
+                });
+                
+                // 충돌 체크 (플레이어 -> 적)
+                if (Math.hypot(player.x - e.x, player.y - e.y) < e.size) {
+                    player.hp--; enemies.splice(i, 1);
+                    if (player.hp <= 0) gameState = 'over';
+                }
+            });
+
+            // 5. 적 총알
+            ctx.fillStyle = "orange";
+            enemyBullets.forEach((eb, i) => {
+                eb.y += eb.vy; ctx.beginPath(); ctx.arc(eb.x, eb.y, 5, 0, Math.PI*2); ctx.fill();
+                if (Math.hypot(player.x - eb.x, player.y - eb.y) < 15) {
+                    player.hp--; enemyBullets.splice(i, 1);
+                    if (player.hp <= 0) gameState = 'over';
+                }
+            });
+
+            spawnEnemy();
+            drawEmoji('🚀', player.x, player.y, 30);
+
+            // UI
+            ctx.fillStyle = "white"; ctx.font = "16px Arial"; ctx.textAlign = "left";
+            ctx.fillText(`점수: ${score}`, 10, 25);
+            let hearts = "❤️".repeat(player.hp);
+            ctx.fillText(`HP: ${hearts}`, 10, 50);
+
+            if (gameState === 'over') {
+                ctx.fillStyle = "rgba(0,0,0,0.8)"; ctx.fillRect(0,0,400,600);
+                ctx.fillStyle = "white"; ctx.textAlign = "center";
+                ctx.font = "30px Arial"; ctx.fillText("GAME OVER", 200, 300);
+                ctx.font = "20px Arial"; ctx.fillText("클릭하여 재시작", 200, 350);
+            } else {
+                requestAnimationFrame(update);
+            }
+        }
+
+        canvas.addEventListener('click', () => { if(gameState==='over') location.reload(); });
+        update();
+    </script>
+</body>
+</html>
